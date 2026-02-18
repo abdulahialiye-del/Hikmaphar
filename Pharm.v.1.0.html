@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PharmaPro v9.0 - Annual Audit</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <style>
+        .card { background: white; border-radius: 12px; box-shadow: 0 4px 10px rgba(0,0,0,0.05); }
+        .tab-content { display: none; }
+        .tab-active { display: block; }
+        .expiry-danger { border-left: 6px solid #ef4444; background-color: #fef2f2; }
+        .expiry-warning { border-left: 6px solid #f59e0b; background-color: #fffbeb; }
+    </style>
+</head>
+<body class="bg-slate-50 font-sans text-slate-900">
+
+    <nav class="bg-indigo-950 text-white p-4 flex justify-between items-center sticky top-0 z-50">
+        <h1 class="text-lg font-bold">💊 PHARMA-ERP <span class="text-blue-400 text-xs">V9.0</span></h1>
+        <div class="flex gap-2">
+            <button onclick="showTab('pos-tab')" class="px-3 py-1 bg-indigo-800 rounded text-xs">Sales</button>
+            <button onclick="showTab('receive-tab')" class="px-3 py-1 bg-indigo-800 rounded text-xs">Receive</button>
+            <button onclick="showTab('bincard-tab')" class="px-3 py-1 bg-indigo-800 rounded text-xs">Bin Card</button>
+            <button onclick="showTab('admin-tab')" class="px-3 py-1 bg-indigo-800 rounded text-xs">Stock Audit</button>
+        </div>
+    </nav>
+
+    <div class="p-4 max-w-7xl mx-auto">
+        
+        <div id="pos-tab" class="tab-content tab-active grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div class="lg:col-span-4 space-y-4">
+                <div class="card p-4 h-[500px] flex flex-col">
+                    <input id="search-input" type="text" oninput="updateUI()" placeholder="Search..." class="border p-2 mb-4 rounded text-sm outline-none">
+                    <div id="inventory-list" class="flex-grow overflow-y-auto space-y-2"></div>
+                </div>
+            </div>
+            <div class="lg:col-span-8">
+                <div class="card p-6 min-h-[500px] flex flex-col">
+                    <div id="rx-alert" class="hidden mb-4 p-3 bg-amber-50 border rounded grid grid-cols-2 gap-2">
+                        <input id="patient-name" type="text" placeholder="Patient Name" class="p-2 border rounded text-xs">
+                        <input id="doctor-name" type="text" placeholder="Doctor" class="p-2 border rounded text-xs">
+                    </div>
+                    <div class="flex-grow overflow-y-auto"><table class="w-full text-left text-sm"><tbody id="bill-table" class="divide-y"></tbody></table></div>
+                    <div class="mt-6 pt-4 border-t-2 border-dashed">
+                        <div class="flex justify-between items-center"><span class="font-bold uppercase text-slate-400">Total</span><span id="bill-total" class="text-4xl font-black">$0.00</span></div>
+                        <button onclick="processSale()" class="w-full mt-4 py-4 bg-emerald-600 text-white rounded-xl font-bold">FINALIZE SALE</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div id="receive-tab" class="tab-content">
+             <div class="card p-6 max-w-2xl mx-auto">
+                <h2 class="text-xl font-bold mb-4">Stock Entry</h2>
+                <div class="grid grid-cols-2 gap-4">
+                    <input id="rec-vendor" type="text" placeholder="Vendor" class="border p-2 rounded">
+                    <input id="rec-invoice" type="text" placeholder="Invoice #" class="border p-2 rounded">
+                    <input id="rec-name" type="text" placeholder="Item Name" class="border p-2 rounded col-span-2">
+                    <input id="rec-barcode" type="text" placeholder="Barcode" class="border p-2 rounded">
+                    <input id="rec-batch" type="text" placeholder="Batch" class="border p-2 rounded">
+                    <input id="rec-qty" type="number" placeholder="Qty" class="border p-2 rounded">
+                    <input id="rec-price" type="number" placeholder="Price" class="border p-2 rounded">
+                    <input id="rec-expiry" type="date" class="border p-2 rounded col-span-2">
+                </div>
+                <button onclick="receiveStock()" class="w-full mt-6 bg-indigo-600 text-white py-3 rounded-lg font-bold">Add to Stock</button>
+            </div>
+        </div>
+
+        <div id="bincard-tab" class="tab-content">
+            <div class="card p-6">
+                <div class="flex justify-between items-center mb-6">
+                    <h2 class="text-xl font-bold">Bin Card Ledger</h2>
+                    <button onclick="exportBinCardToExcel()" class="bg-green-700 text-white px-4 py-2 rounded text-xs font-bold font-mono">EXPORT TO XLS</button>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-xs text-left">
+                        <thead class="bg-slate-100">
+                            <tr><th class="p-2">Date</th><th class="p-2">Item</th><th class="p-2">Type</th><th class="p-2">Reference</th><th class="p-2">Qty In</th><th class="p-2">Qty Out</th><th class="p-2">Adjust</th></tr>
+                        </thead>
+                        <tbody id="bincard-table" class="divide-y"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div id="admin-tab" class="tab-content">
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div class="card p-6 border-t-4 border-amber-500">
+                    <h2 class="text-xl font-bold mb-2">Annual Physical Inventory</h2>
+                    <p class="text-xs text-slate-400 mb-6">Use this to correct system stock based on physical count.</p>
+                    
+                    <div class="space-y-4">
+                        <div>
+                            <label class="text-[10px] font-bold text-slate-500">SELECT MEDICINE</label>
+                            <select id="audit-select" class="w-full border p-3 rounded-xl bg-slate-50 outline-none">
+                                <option value="">-- Choose Item --</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="text-[10px] font-bold text-slate-500">ACTUAL PHYSICAL QUANTITY (COUNTED)</label>
+                            <input id="audit-qty" type="number" placeholder="0" class="w-full border-2 border-amber-100 p-3 rounded-xl text-2xl font-black text-center outline-none focus:border-amber-500">
+                        </div>
+                        <div>
+                            <label class="text-[10px] font-bold text-slate-500">AUDIT NOTES / REASON</label>
+                            <input id="audit-note" type="text" placeholder="e.g. Annual Stock Take 2026" class="w-full border p-2 rounded-lg text-sm">
+                        </div>
+                        <button onclick="performPhysicalAudit()" class="w-full bg-amber-500 text-white py-4 rounded-xl font-bold shadow-lg hover:bg-amber-600 transition">Update Physical Inventory</button>
+                    </div>
+                </div>
+
+                <div class="card p-6 space-y-4">
+                    <h2 class="font-bold">System Management</h2>
+                    <button onclick="downloadJSON()" class="w-full bg-slate-800 text-white p-3 rounded-lg text-sm font-bold">Full Database Backup (.json)</button>
+                    <button onclick="exportSalesToExcel()" class="w-full bg-emerald-600 text-white p-3 rounded-lg text-sm font-bold">Export Sales Report (.xls)</button>
+                    <div class="p-4 bg-red-50 border border-red-100 rounded-lg mt-10">
+                        <p class="text-red-600 font-bold text-xs uppercase mb-2">Danger Zone</p>
+                        <button onclick="resetSystem()" class="text-xs text-red-400 hover:text-red-700 underline">Clear All Data (Factory Reset)</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let inventory = JSON.parse(localStorage.getItem('ph_inv')) || [];
+        let sales = JSON.parse(localStorage.getItem('ph_sales')) || [];
+        let ledger = JSON.parse(localStorage.getItem('ph_ledger')) || [];
+        let cart = [];
+
+        function showTab(id) {
+            document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('tab-active'));
+            document.getElementById(id).classList.add('tab-active');
+            if(id === 'bincard-tab') updateBinCardUI();
+            if(id === 'admin-tab') populateAuditList();
+        }
+
+        // --- PHYSICAL AUDIT LOGIC ---
+        function populateAuditList() {
+            const select = document.getElementById('audit-select');
+            select.innerHTML = '<option value="">-- Choose Item --</option>';
+            inventory.forEach(item => {
+                select.innerHTML += `<option value="${item.barcode}">${item.name} (Current System: ${item.stock})</option>`;
+            });
+        }
+
+        function performPhysicalAudit() {
+            const barcode = document.getElementById('audit-select').value;
+            const physicalQty = parseInt(document.getElementById('audit-qty').value);
+            const note = document.getElementById('audit-note').value || "Annual Stock Take";
+
+            if(!barcode || isNaN(physicalQty)) return alert("Please select an item and enter the counted quantity.");
+
+            let item = inventory.find(i => i.barcode === barcode);
+            const systemQty = item.stock;
+            const adjustment = physicalQty - systemQty;
+
+            // Update Stock
+            item.stock = physicalQty;
+
+            // Log to Ledger as Audit
+            ledger.push({
+                date: new Date().toLocaleDateString(),
+                item: item.name,
+                type: 'AUDIT',
+                ref: note,
+                qtyIn: adjustment > 0 ? adjustment : 0,
+                qtyOut: adjustment < 0 ? Math.abs(adjustment) : 0,
+                invoice: 'AUDIT-' + new Date().getFullYear()
+            });
+
+            saveAll();
+            populateAuditList();
+            alert(`Inventory Updated. Adjustment of ${adjustment} units recorded.`);
+            document.getElementById('audit-qty').value = '';
+        }
+
+        // --- SHARED LOGIC ---
+        function receiveStock() {
+            const entry = { vendor: document.getElementById('rec-vendor').value, invoice: document.getElementById('rec-invoice').value, date: document.getElementById('rec-date').value, name: document.getElementById('rec-name').value, barcode: document.getElementById('rec-barcode').value, batch: document.getElementById('rec-batch').value, qty: parseInt(document.getElementById('rec-qty').value), price: parseFloat(document.getElementById('rec-price').value), expiry: document.getElementById('rec-expiry').value };
+            if(!entry.name || isNaN(entry.qty)) return alert("Data error!");
+            let existing = inventory.find(i => i.barcode === entry.barcode);
+            if(existing) { existing.stock += entry.qty; existing.batch = entry.batch; } 
+            else { inventory.push({ name: entry.name, barcode: entry.barcode, batch: entry.batch, stock: entry.qty, price: entry.price, expiry: entry.expiry }); }
+            ledger.push({ date: entry.date || new Date().toLocaleDateString(), item: entry.name, type: 'RECEIVE', ref: entry.vendor, qtyIn: entry.qty, qtyOut: 0, invoice: entry.invoice });
+            saveAll(); alert("Stock Added");
+            document.querySelectorAll('#receive-tab input').forEach(i => i.value = '');
+        }
+
+        function processSale() {
+            if(cart.length === 0) return;
+            const pName = document.getElementById('patient-name').value || 'Walk-in';
+            const date = new Date().toLocaleDateString();
+            cart.forEach(item => {
+                ledger.push({ date, item: item.name, type: 'SALE', ref: pName, qtyIn: 0, qtyOut: item.qty, invoice: 'POS' });
+            });
+            sales.push({ date, patient: pName, amount: parseFloat(document.getElementById('bill-total').innerText.replace('$','')), items: cart.map(c => c.name).join(", ") });
+            cart = []; saveAll(); updateUI(); alert("Sale Complete");
+        }
+
+        function updateUI() {
+            const searchTerm = document.getElementById('search-input').value.toLowerCase();
+            const invList = document.getElementById('inventory-list');
+            invList.innerHTML = '';
+            inventory.forEach(item => {
+                if(item.name.toLowerCase().includes(searchTerm)) {
+                    const diff = (new Date(item.expiry) - new Date()) / (1000*60*60*24);
+                    const cls = diff < 60 ? 'expiry-danger' : (diff < 180 ? 'expiry-warning' : '');
+                    invList.innerHTML += `<div class="p-3 border rounded-lg cursor-pointer ${cls}" onclick="addToCart('${item.barcode}')"><p class="font-bold text-xs">${item.name} (${item.stock})</p><p class="text-[9px] text-slate-500">Batch: ${item.batch} | Exp: ${item.expiry}</p></div>`;
+                }
+            });
+            const billTable = document.getElementById('bill-table');
+            billTable.innerHTML = ''; let total = 0;
+            cart.forEach((item, idx) => {
+                let st = item.price * item.qty; total += st;
+                billTable.innerHTML += `<tr><td class="py-2">${item.name}</td><td>x${item.qty}</td><td class="text-right">$${st.toFixed(2)}</td></tr>`;
+            });
+            document.getElementById('bill-total').innerText = `$${total.toFixed(2)}`;
+        }
+
+        function updateBinCardUI() {
+            const table = document.getElementById('bincard-table');
+            table.innerHTML = '';
+            ledger.slice().reverse().forEach(l => {
+                const rowCls = l.type === 'AUDIT' ? 'bg-amber-50 font-bold' : '';
+                table.innerHTML += `<tr class="${rowCls}"><td class="p-2">${l.date}</td><td class="p-2">${l.item}</td><td class="p-2">${l.type}</td><td class="p-2 text-slate-500">${l.ref}</td><td class="p-2 text-green-600">${l.qtyIn || ''}</td><td class="p-2 text-red-600">${l.qtyOut || ''}</td><td class="p-2 italic">${l.invoice}</td></tr>`;
+            });
+        }
+
+        function exportBinCardToExcel() {
+            const ws = XLSX.utils.json_to_sheet(ledger);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "BinCard");
+            XLSX.writeFile(wb, "BinCard_Report.xlsx");
+        }
+
+        function exportSalesToExcel() {
+            const ws = XLSX.utils.json_to_sheet(sales);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "Sales");
+            XLSX.writeFile(wb, "Sales_Report.xlsx");
+        }
+
+        function addToCart(barcode) {
+            let item = inventory.find(i => i.barcode === barcode);
+            if(item.stock <= 0) return alert("Out of stock!");
+            let c = cart.find(i => i.barcode === barcode);
+            if(c) c.qty++; else cart.push({...item, qty:1});
+            item.stock--; updateUI();
+        }
+
+        function saveAll() {
+            localStorage.setItem('ph_inv', JSON.stringify(inventory));
+            localStorage.setItem('ph_sales', JSON.stringify(sales));
+            localStorage.setItem('ph_ledger', JSON.stringify(ledger));
+        }
+
+        function downloadJSON() {
+            const data = { inventory, sales, ledger };
+            const blob = new Blob([JSON.stringify(data)], {type: 'application/json'});
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = 'Pharma_System_Backup.json';
+            a.click();
+        }
+
+        function resetSystem() {
+            if(confirm("Are you sure? This deletes ALL data forever.")) {
+                localStorage.clear();
+                location.reload();
+            }
+        }
+
+        updateUI();
+    </script>
+</body>
+</html>
